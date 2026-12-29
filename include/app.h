@@ -50,7 +50,7 @@ public:
 
     // App metadata
     static constexpr const char* APP_NAME    = "PassionWiiStreaming Switch Edition";
-    static constexpr const char* APP_VERSION = "1.0.0";
+    static constexpr const char* APP_VERSION = "1.1.0";
     static constexpr int SCREEN_W = 1280;
     static constexpr int SCREEN_H = 720;
 

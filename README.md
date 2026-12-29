@@ -36,9 +36,11 @@
 | **B** | Volver atrás / Subir de carpeta | Salir del reproductor |
 | **X** | Añadir / Quitar de Favoritos | Cambiar pista de Audio |
 | **Y** | Búsqueda por teclado Horizon OS | Activar / Cambiar Subtítulos |
-| **L / R** | Cambiar rápidamente de categoría | Salto de 1 minuto |
-| **+ (Plus)** | Salir de la aplicación | Mostrar / Ocultar controles |
-| **Pantalla táctil** | Toque directo en carátulas o botones | Controles táctiles completos |
+| **L / R** | Cambiar rápidamente de categoría | Rotar pantalla (`R`) |
+| **ZL / ZR** | Saltar 5 elementos | Salto de 1 minuto |
+| **- (Minus)** | Actualizar catálogo en vivo | Ocultar controles |
+| **+ (Plus)** | Salir de la aplicación | Salir de la aplicación |
+| **Pantalla táctil** | Toque/arrastre en carátulas y botones (incluye botón Actualizar) | Controles táctiles y arrastre en barra de progreso |
 
 ---
 

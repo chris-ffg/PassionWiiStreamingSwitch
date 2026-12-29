@@ -11,6 +11,7 @@
 #include "config.h"
 #include <SDL2/SDL_image.h>
 #include <sys/stat.h>
+#include <ctime>
 
 // ============================================================================
 // Construction / Destruction
@@ -166,6 +167,7 @@ bool App::LoadFonts() {
 
 void App::Run() {
     Uint32 lastTick = SDL_GetTicks();
+    time_t lastWallTime = time(nullptr);
 
     while (appletMainLoop() && running) {
         // --- Delta time calculation ---
@@ -173,6 +175,17 @@ void App::Run() {
         float dt = (now - lastTick) / 1000.0f;
         if (dt > 0.1f) dt = 0.1f;  // Clamp to avoid large jumps (e.g., on resume)
         lastTick = now;
+
+        // --- Detect Horizon OS sleep / resume using wall-clock jump ---
+        time_t nowWall = time(nullptr);
+        if (nowWall - lastWallTime >= 60) {
+            Logger::Info("App: Wall-clock jump detected (%lld sec) — notifying screens of resume",
+                         (long long)(nowWall - lastWallTime));
+            for (auto& scr : screenStack) {
+                if (scr) scr->OnResumeFromSleep();
+            }
+        }
+        lastWallTime = nowWall;
 
         // --- Docked vs Handheld mode monitoring ---
         AppletOperationMode opMode = appletGetOperationMode();

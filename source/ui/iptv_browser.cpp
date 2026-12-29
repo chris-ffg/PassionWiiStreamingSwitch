@@ -20,32 +20,31 @@
 #include <cmath>
 #include <cstdio>
 
-// Root Browser Constructor
+// Root Browser Constructor — always fetches live catalog from server
 IPTVBrowser::IPTVBrowser(App* app, const std::string& autoLoadPath)
     : Screen(app), isSubFolder(false), hasLocalPlaylist(false),
       focusZone(FocusZone::Shelf), sidebarIndex(1) {
-    std::string path = autoLoadPath;
-    if (path.empty() && !PlaylistManager::Instance().HasActivePlaylist()) {
-        const std::string& last = Config::Instance().Get().lastPlaylistPath;
-        if (!last.empty()) {
-            path = last;
-        } else {
-            path = "https://listas-iptv-wii.github.io/dango/passionwii.m3u";
-        }
-    }
-    if (!path.empty()) {
-        LoadPlaylist(path);
-    } else if (PlaylistManager::Instance().HasActivePlaylist()) {
+    // Dedicated PassionWiiStreaming app: root always syncs with official catalog URL
+    // unless a specific favorite folder URL was explicitly passed.
+    std::string path = autoLoadPath.empty() ? std::string(OFFICIAL_PLAYLIST_URL) : autoLoadPath;
+    sourceUrl = path;
+
+    LoadPlaylist(path);
+
+    // Offline fallback only if network download failed and a copy already existed in RAM
+    if (!hasLocalPlaylist && autoLoadPath.empty() && PlaylistManager::Instance().HasActivePlaylist()) {
         currentPlaylist = PlaylistManager::Instance().GetCurrentPlaylist();
         hasLocalPlaylist = true;
         showPlaylistsView = false;
         RefreshChannelList(true);
+        toast.Show("Sin conexion: mostrando copia en memoria", 2.5f);
     }
 }
 
 // Sub-Folder Navigation Constructor
 IPTVBrowser::IPTVBrowser(App* app, const Playlist& subPlaylist, const std::string& title, bool isSub)
-    : Screen(app), isSubFolder(isSub), folderTitle(title), currentPlaylist(subPlaylist), hasLocalPlaylist(true),
+    : Screen(app), isSubFolder(isSub), folderTitle(title), sourceUrl(subPlaylist.source),
+      lastSyncTime(time(nullptr)), currentPlaylist(subPlaylist), hasLocalPlaylist(true),
       focusZone(FocusZone::Shelf), sidebarIndex(1) {
     showPlaylistsView = false;
     RefreshChannelList(true);
@@ -59,7 +58,17 @@ const Playlist& IPTVBrowser::GetActivePlaylist() const {
 }
 
 void IPTVBrowser::OnEnter() {
-    Logger::Info("IPTVBrowser: OnEnter (isSubFolder=%d)", isSubFolder);
+    Logger::Info("IPTVBrowser: OnEnter (isSubFolder=%d, needsRefresh=%d)", isSubFolder, needsRefresh ? 1 : 0);
+
+    // Auto-refresh if flagged (e.g. console woke from sleep) or catalog is older than AUTO_REFRESH_INTERVAL
+    if (!showPlaylistsView && !sourceUrl.empty()) {
+        bool stale = (lastSyncTime > 0 && (time(nullptr) - lastSyncTime) >= AUTO_REFRESH_INTERVAL);
+        if (needsRefresh || stale) {
+            ReloadCurrentFolder(false);
+            return;
+        }
+    }
+
     // Only initialize channel list if empty. When returning from video playback,
     // preserve the user's selected card and scroll position!
     if (displayedChannels.empty()) {
@@ -69,9 +78,15 @@ void IPTVBrowser::OnEnter() {
     }
 }
 
+void IPTVBrowser::OnResumeFromSleep() {
+    Logger::Info("IPTVBrowser: Marked for auto-refresh after sleep resume (isSubFolder=%d)", isSubFolder);
+    needsRefresh = true;
+}
+
 void IPTVBrowser::LoadPlaylist(const std::string& pathOrUrl) {
-    toast.Show("Cargando lista IPTV...", 2.0f);
-    RenderLoadingFrame("Cargando lista IPTV...");
+    sourceUrl = pathOrUrl;
+    toast.Show("Sincronizando catalogo...", 2.0f);
+    RenderLoadingFrame("Sincronizando catalogo...");
 
     Playlist pl;
     bool ok = false;
@@ -85,6 +100,8 @@ void IPTVBrowser::LoadPlaylist(const std::string& pathOrUrl) {
     if (ok && !pl.channels.empty()) {
         currentPlaylist = pl;
         hasLocalPlaylist = true;
+        lastSyncTime = time(nullptr);
+        needsRefresh = false;
         PlaylistManager::Instance().SetCurrentPlaylist(pl);
         PlaylistManager::Instance().AddEntry(pl.name, pathOrUrl);
 
@@ -96,9 +113,75 @@ void IPTVBrowser::LoadPlaylist(const std::string& pathOrUrl) {
         searchQuery.clear();
 
         RefreshChannelList(true);
-        toast.Show("Lista cargada: " + std::to_string(pl.channels.size()) + " elementos", 2.2f);
+        toast.Show("Catalogo actualizado: " + std::to_string(pl.channels.size()) + " elementos", 2.2f);
     } else {
-        toast.Show("Error al cargar la lista", 2.2f);
+        lastSyncTime = time(nullptr);
+        needsRefresh = false;
+        toast.Show("Error al cargar el catalogo (verifica tu Wi-Fi)", 2.5f);
+    }
+}
+
+void IPTVBrowser::ReloadCurrentFolder(bool userInitiated) {
+    std::string url = !sourceUrl.empty() ? sourceUrl : currentPlaylist.source;
+    if (url.empty() && !isSubFolder) {
+        url = OFFICIAL_PLAYLIST_URL;
+    }
+    if (url.empty()) {
+        needsRefresh = false;
+        return;
+    }
+
+    Logger::Info("IPTVBrowser: Reloading live catalog from %s (manual=%d)", url.c_str(), userInitiated ? 1 : 0);
+    const char* loadingMsg = userInitiated ? "Actualizando catalogo..." : "Sincronizando novedades...";
+    toast.Show(loadingMsg, 2.0f);
+    RenderLoadingFrame(loadingMsg);
+
+    // Remember active group name to keep user's filter if it still exists
+    std::string prevGroup = "Todos";
+    const auto& curPl = GetActivePlaylist();
+    if (groupIndex >= 0 && groupIndex < (int)curPl.groups.size()) {
+        prevGroup = curPl.groups[groupIndex];
+    }
+
+    Playlist pl;
+    bool ok = false;
+    std::string safeUrl = HttpClient::SanitizeUrl(url);
+    if (safeUrl.rfind("http://", 0) == 0 || safeUrl.rfind("https://", 0) == 0) {
+        ok = PlaylistParser::LoadFromUrl(safeUrl, pl);
+    } else {
+        ok = PlaylistParser::LoadFromFile(safeUrl, pl);
+    }
+
+    lastSyncTime = time(nullptr);
+    needsRefresh = false;
+
+    if (ok && !pl.channels.empty()) {
+        if (isSubFolder && !folderTitle.empty() &&
+            (pl.name.empty() || pl.name == "Lista IPTV Remota")) {
+            pl.name = folderTitle;
+        }
+        currentPlaylist = pl;
+        hasLocalPlaylist = true;
+        showPlaylistsView = false;
+
+        if (!isSubFolder) {
+            PlaylistManager::Instance().SetCurrentPlaylist(pl);
+        }
+
+        // Restore previous group index if still available
+        groupIndex = 0;
+        for (int i = 0; i < (int)pl.groups.size(); i++) {
+            if (pl.groups[i] == prevGroup) {
+                groupIndex = i;
+                break;
+            }
+        }
+
+        // When user explicitly refreshes, jump to start if new entries were prepended, else preserve position safely
+        RefreshChannelList(userInitiated);
+        toast.Show("Catalogo actualizado: " + std::to_string(pl.channels.size()) + " elementos", 2.2f);
+    } else {
+        toast.Show("No se pudo actualizar (verifica tu Wi-Fi)", 2.4f);
     }
 }
 
@@ -298,6 +381,7 @@ void IPTVBrowser::HandleSidebarInput(u64 kDown) {
                 app->PopScreen();
                 break;
             case SidebarItem::IPTV:
+                ReloadCurrentFolder(true);
                 focusZone = FocusZone::Shelf;
                 break;
             case SidebarItem::Favorites:
@@ -313,6 +397,11 @@ void IPTVBrowser::HandleSidebarInput(u64 kDown) {
             default:
                 break;
         }
+    }
+
+    if (kDown & HidNpadButton_Minus) {
+        ReloadCurrentFolder(true);
+        return;
     }
 
     if (kDown & HidNpadButton_B) {
@@ -378,6 +467,12 @@ void IPTVBrowser::HandleShelfInput(u64 kDown) {
     // Search query [Y]
     if (kDown & HidNpadButton_Y) {
         PromptSearch();
+    }
+
+    // Force live catalog refresh [-]
+    if (kDown & HidNpadButton_Minus) {
+        ReloadCurrentFolder(true);
+        return;
     }
 
     // Return back [B] — Stack POP to parent directory or Main Menu
@@ -472,7 +567,7 @@ void IPTVBrowser::HandleTouch(const TouchEvent& touch) {
                     app->PopScreen();
                     return;
                 }
-                else if (i == 1) focusZone = FocusZone::Shelf;
+                else if (i == 1) { ReloadCurrentFolder(true); focusZone = FocusZone::Shelf; }
                 else if (i == 2) app->PushScreen(std::make_unique<HistoryScreen>(app, 1));
                 else if (i == 3) { PromptSearch(); focusZone = FocusZone::Shelf; }
                 else if (i == 4) app->PushScreen(std::make_unique<SettingsScreen>(app));
@@ -492,13 +587,49 @@ void IPTVBrowser::HandleTouch(const TouchEvent& touch) {
             return;
         }
 
+        // Refresh button ([-] Actualizar) right next to category selector
+        int catBtnX = Layout::SCREEN_W - 250;
+        int refBtnW = 142;
+        int refBtnX = catBtnX - refBtnW - 10;
+        if (touch.x >= refBtnX && touch.x <= refBtnX + refBtnW) {
+            ReloadCurrentFolder(true);
+            return;
+        }
+
         // Category filter tap (cycle next)
-        int catBtnX = Layout::SCREEN_W - 240;
-        if (touch.x >= catBtnX && touch.x <= catBtnX + 220) {
+        if (touch.x >= catBtnX && touch.x <= catBtnX + 230) {
             CycleGroup(+1);
             return;
         }
         return;
+    }
+
+    // Touch on Detail Action Buttons row (bottom hints)
+    if (touch.type == TouchEvent::Down && touch.y >= 555 && touch.y <= 615 && touch.x >= SIDEBAR_W) {
+        int headerX = SIDEBAR_W + 20;
+        int total = (int)displayedChannels.size();
+        if (touch.x >= headerX && touch.x <= headerX + 165) {
+            if (total > 0 && channelIndex >= 0 && channelIndex < total) {
+                HandleItemClick(displayedChannels[channelIndex]);
+            }
+            return;
+        }
+        if (touch.x >= headerX + 170 && touch.x <= headerX + 285) {
+            if (total > 0 && channelIndex >= 0 && channelIndex < total) {
+                const auto& ch = displayedChannels[channelIndex];
+                bool added = FavoritesManager::Instance().ToggleFavorite(ch.name, ch.url, ch.groupTitle, ch.type == PlaylistItemType::MediaStream);
+                toast.Show(added ? "Anadido a Favoritos" : "Eliminado de Favoritos", 1.5f);
+            }
+            return;
+        }
+        if (touch.x >= headerX + 290 && touch.x <= headerX + 405) {
+            PromptSearch();
+            return;
+        }
+        if (touch.x >= headerX + 410 && touch.x <= headerX + 560) {
+            ReloadCurrentFolder(true);
+            return;
+        }
     }
 
     // Touch down on Horizontal Carousel Shelf (Y: SHELF_Y to SHELF_Y + SHELF_H)
@@ -515,6 +646,11 @@ void IPTVBrowser::HandleTouch(const TouchEvent& touch) {
 
 void IPTVBrowser::Update(float dt) {
     toast.Update(dt);
+
+    // Trigger deferred auto-refresh after waking from Switch sleep mode
+    if (needsRefresh && !showPlaylistsView && !sourceUrl.empty()) {
+        ReloadCurrentFolder(false);
+    }
 
     int total = (int)displayedChannels.size();
     if (total > 0 && !isDraggingShelf) {
@@ -617,22 +753,33 @@ void IPTVBrowser::RenderShelfView(SDL_Renderer* renderer) {
     UI::DrawText(renderer, app->GetFontSmall(), isSubFolder ? "Atras" : "Inicio",
                  headerX + 38, headerY + 11, Colors::TEXT_SECONDARY, false, false);
 
-    // Title / Breadcrumbs
+    // Title / Breadcrumbs (truncate safely to leave room for Refresh & Category buttons)
     std::string plTitle = pl.name;
     if (!isSubFolder && StringUtils::ToLower(plTitle).find(".m3u") != std::string::npos) {
         plTitle = "PassionWiiStreaming";
     }
     if (isSubFolder && !folderTitle.empty()) {
         UI::DrawIconFolder(renderer, headerX + 120, headerY + 21, 22, Colors::DANGO_ORANGE);
-        UI::DrawText(renderer, app->GetFont(), StringUtils::Truncate(folderTitle, 36),
+        UI::DrawText(renderer, app->GetFont(), StringUtils::Truncate(folderTitle, 30),
                      headerX + 138, headerY + 9, Colors::DANGO_CREAM, false, false);
     } else {
-        UI::DrawText(renderer, app->GetFont(), StringUtils::Truncate(plTitle, 36),
+        UI::DrawText(renderer, app->GetFont(), StringUtils::Truncate(plTitle, 30),
                      headerX + 110, headerY + 9, Colors::DANGO_CREAM, false, false);
     }
 
     // Category Selector pill on right
     int catBtnX = Layout::SCREEN_W - 250;
+
+    // Live Refresh Button ([-] Actualizar) next to Category pill
+    int refBtnW = 142;
+    int refBtnX = catBtnX - refBtnW - 10;
+    UI::DrawRoundedRect(renderer, refBtnX, headerY, refBtnW, 42, 8, Colors::BG_CARD);
+    UI::DrawRoundedRect(renderer, refBtnX + 8, headerY + 9, 24, 24, 6, Colors::DANGO_GREEN);
+    UI::DrawText(renderer, app->GetFontTiny(), "-",
+                 refBtnX + 20, headerY + 12, Colors::BG_DARK, true, false);
+    UI::DrawText(renderer, app->GetFontSmall(), "Actualizar",
+                 refBtnX + 38, headerY + 11, Colors::TEXT_SECONDARY, false, false);
+
     UI::DrawRoundedRect(renderer, catBtnX, headerY, 230, 42, 8, Colors::BG_CARD);
 
     std::string curGroup = (groupIndex < (int)pl.groups.size()) ? pl.groups[groupIndex] : "Todos";
@@ -722,6 +869,12 @@ void IPTVBrowser::RenderShelfView(SDL_Renderer* renderer) {
         UI::DrawRoundedRect(renderer, ySearchX, hintY, 26, 26, 6, Colors::DANGO_CREAM);
         UI::DrawText(renderer, app->GetFontTiny(), "Y", ySearchX + 13, hintY + 5, Colors::BG_DARK, true, false);
         UI::DrawTextCentered(renderer, app->GetFontSmall(), "Buscar", {ySearchX + 26, hintY, 70, 26}, Colors::TEXT_SECONDARY);
+
+        // [-] Refresh live catalog
+        int mRefX = headerX + 410;
+        UI::DrawRoundedRect(renderer, mRefX, hintY, 26, 26, 6, Colors::DANGO_GREEN);
+        UI::DrawText(renderer, app->GetFontTiny(), "-", mRefX + 13, hintY + 5, Colors::BG_DARK, true, false);
+        UI::DrawText(renderer, app->GetFontSmall(), "Actualizar", mRefX + 32, hintY + 2, Colors::TEXT_SECONDARY, false, false);
 
         // Item Counter on the right
         char countBuf[64];

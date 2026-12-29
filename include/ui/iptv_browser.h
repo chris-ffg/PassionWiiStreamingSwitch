@@ -10,6 +10,7 @@
 #include "ui/texture_cache.h"
 #include <vector>
 #include <string>
+#include <ctime>
 
 enum class FocusZone {
     Sidebar,
@@ -33,12 +34,16 @@ public:
     IPTVBrowser(App* app, const Playlist& subPlaylist, const std::string& folderTitle, bool isSubFolder = true);
 
     void OnEnter() override;
+    void OnResumeFromSleep() override;
     void HandleInput(u64 kDown, u64 kHeld) override;
     void HandleTouch(const TouchEvent& touch) override;
     void Update(float dt) override;
     void Render(SDL_Renderer* renderer) override;
 
     void LoadPlaylist(const std::string& pathOrUrl);
+    void ReloadCurrentFolder(bool userInitiated = true);
+
+    static constexpr const char* OFFICIAL_PLAYLIST_URL = "https://listas-iptv-wii.github.io/dango/passionwii.m3u";
 
 private:
     void HandlePlaylistsInput(u64 kDown);
@@ -64,8 +69,13 @@ private:
 
     bool isSubFolder = false;
     std::string folderTitle;
+    std::string sourceUrl;
+    time_t lastSyncTime = 0;
+    bool needsRefresh = false;
     Playlist currentPlaylist;
     bool hasLocalPlaylist = false;
+
+    static constexpr time_t AUTO_REFRESH_INTERVAL = 300; // Auto-refresh catalog after 5 min idle/sleep
 
     bool showPlaylistsView = true;
     int playlistIndex = 0;

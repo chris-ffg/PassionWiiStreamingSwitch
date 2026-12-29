@@ -6,10 +6,12 @@
 #include "utils/logger.h"
 #include <curl/curl.h>
 #include <cstdio>
+#include <ctime>
 
 namespace HttpClient {
 
 static bool sInitialized = false;
+static constexpr const char* USER_AGENT = "PassionWiiStreamingSwitch/1.1.0";
 
 std::string SanitizeUrl(const std::string& url) {
     if (url.empty()) return url;
@@ -20,12 +22,17 @@ std::string SanitizeUrl(const std::string& url) {
     size_t end = url.find_last_not_of(" \t\r\n");
     std::string trimmed = url.substr(start, end - start + 1);
 
-    // Replace unencoded spaces with %20
+    // Percent-encode unencoded spaces and non-ASCII bytes so libcurl fetches them reliably
     std::string clean;
-    clean.reserve(trimmed.size() + 16);
+    clean.reserve(trimmed.size() + 24);
     for (size_t i = 0; i < trimmed.size(); i++) {
-        if (trimmed[i] == ' ') {
+        unsigned char c = static_cast<unsigned char>(trimmed[i]);
+        if (c == ' ') {
             clean += "%20";
+        } else if (c > 0x7E || c < 0x20) {
+            char hex[4];
+            snprintf(hex, sizeof(hex), "%%%02X", c);
+            clean += hex;
         } else {
             clean += trimmed[i];
         }
@@ -42,6 +49,60 @@ static size_t WriteStringCallback(void* contents, size_t size, size_t nmemb, voi
 
 static size_t WriteFileCallback(void* ptr, size_t size, size_t nmemb, FILE* stream) {
     return fwrite(ptr, size, nmemb, stream);
+}
+
+static bool PerformGetRequest(const std::string& targetUrl, std::string& outResponse, long timeoutSec, bool noCacheHeaders) {
+    CURL* curl = curl_easy_init();
+    if (!curl) {
+        Logger::Error("HttpClient: curl_easy_init failed");
+        return false;
+    }
+
+    outResponse.clear();
+    struct curl_slist* headers = nullptr;
+    if (noCacheHeaders) {
+        headers = curl_slist_append(headers, "Cache-Control: no-cache, no-store, must-revalidate, max-age=0");
+        headers = curl_slist_append(headers, "Pragma: no-cache");
+        headers = curl_slist_append(headers, "Expires: 0");
+        curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
+    }
+
+    curl_easy_setopt(curl, CURLOPT_URL, targetUrl.c_str());
+    curl_easy_setopt(curl, CURLOPT_USERAGENT, USER_AGENT);
+    curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
+    curl_easy_setopt(curl, CURLOPT_MAXREDIRS, 10L);
+    curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 10L);
+    curl_easy_setopt(curl, CURLOPT_TIMEOUT, timeoutSec);
+    curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, WriteStringCallback);
+    curl_easy_setopt(curl, CURLOPT_WRITEDATA, &outResponse);
+
+    // Disable strict SSL verification if system CA cert bundle is not present on Horizon OS
+    curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 0L);
+    curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 0L);
+
+    Logger::Info("HttpClient: Fetching %s", targetUrl.c_str());
+    CURLcode res = curl_easy_perform(curl);
+
+    long httpCode = 0;
+    curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &httpCode);
+
+    if (headers) {
+        curl_slist_free_all(headers);
+    }
+    curl_easy_cleanup(curl);
+
+    if (res != CURLE_OK) {
+        Logger::Error("HttpClient: Request failed for %s: %s", targetUrl.c_str(), curl_easy_strerror(res));
+        return false;
+    }
+
+    if (httpCode >= 200 && httpCode < 300) {
+        Logger::Info("HttpClient: Received %zu bytes (HTTP %ld)", outResponse.size(), httpCode);
+        return true;
+    }
+
+    Logger::Warn("HttpClient: HTTP Error code %ld for %s", httpCode, targetUrl.c_str());
+    return false;
 }
 
 bool Initialize() {
@@ -64,51 +125,24 @@ void Shutdown() {
     }
 }
 
-bool Get(const std::string& url, std::string& outResponse, long timeoutSec) {
+bool Get(const std::string& url, std::string& outResponse, long timeoutSec, bool bypassCache) {
     if (!sInitialized) {
         if (!Initialize()) return false;
     }
 
-    CURL* curl = curl_easy_init();
-    if (!curl) {
-        Logger::Error("HttpClient: curl_easy_init failed");
-        return false;
-    }
-
-    outResponse.clear();
     std::string safeUrl = SanitizeUrl(url);
+    bool isHttp = (safeUrl.rfind("http://", 0) == 0 || safeUrl.rfind("https://", 0) == 0);
 
-    curl_easy_setopt(curl, CURLOPT_URL, safeUrl.c_str());
-    curl_easy_setopt(curl, CURLOPT_USERAGENT, "PassionWiiStreamingSwitch/1.0.0");
-    curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
-    curl_easy_setopt(curl, CURLOPT_TIMEOUT, timeoutSec);
-    curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, WriteStringCallback);
-    curl_easy_setopt(curl, CURLOPT_WRITEDATA, &outResponse);
-
-    // Disable strict SSL verification if system CA cert bundle is not present on Horizon OS
-    curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 0L);
-    curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 0L);
-
-    Logger::Info("HttpClient: Fetching %s", safeUrl.c_str());
-    CURLcode res = curl_easy_perform(curl);
-
-    long httpCode = 0;
-    curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &httpCode);
-
-    curl_easy_cleanup(curl);
-
-    if (res != CURLE_OK) {
-        Logger::Error("HttpClient: Request failed for %s: %s", safeUrl.c_str(), curl_easy_strerror(res));
-        return false;
+    if (bypassCache && isHttp) {
+        char sep = (safeUrl.find('?') == std::string::npos) ? '?' : '&';
+        std::string bustedUrl = safeUrl + sep + "_nc=" + std::to_string((long long)time(nullptr));
+        if (PerformGetRequest(bustedUrl, outResponse, timeoutSec, true)) {
+            return true;
+        }
+        Logger::Warn("HttpClient: Cache-busted request failed, retrying clean URL: %s", safeUrl.c_str());
     }
 
-    if (httpCode >= 200 && httpCode < 300) {
-        Logger::Info("HttpClient: Received %zu bytes (HTTP %ld)", outResponse.size(), httpCode);
-        return true;
-    } else {
-        Logger::Warn("HttpClient: HTTP Error code %ld for %s", httpCode, safeUrl.c_str());
-        return false;
-    }
+    return PerformGetRequest(safeUrl, outResponse, timeoutSec, true);
 }
 
 bool ProbeIsPlaylist(const std::string& url, long timeoutSec) {
@@ -123,9 +157,14 @@ bool ProbeIsPlaylist(const std::string& url, long timeoutSec) {
     std::string buffer;
     buffer.reserve(2048);
 
+    struct curl_slist* headers = nullptr;
+    headers = curl_slist_append(headers, "Cache-Control: no-cache");
+    curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
+
     curl_easy_setopt(curl, CURLOPT_URL, safeUrl.c_str());
-    curl_easy_setopt(curl, CURLOPT_USERAGENT, "PassionWiiStreamingSwitch/1.0.0");
+    curl_easy_setopt(curl, CURLOPT_USERAGENT, USER_AGENT);
     curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
+    curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 8L);
     curl_easy_setopt(curl, CURLOPT_TIMEOUT, timeoutSec);
     curl_easy_setopt(curl, CURLOPT_RANGE, "0-1023");
     curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, WriteStringCallback);
@@ -141,6 +180,7 @@ bool ProbeIsPlaylist(const std::string& url, long timeoutSec) {
     curl_easy_getinfo(curl, CURLINFO_CONTENT_TYPE, &ct);
     std::string contentType = ct ? ct : "";
 
+    curl_slist_free_all(headers);
     curl_easy_cleanup(curl);
 
     if (res != CURLE_OK && res != CURLE_PARTIAL_FILE) {
@@ -198,8 +238,9 @@ bool DownloadFile(const std::string& url, const std::string& destPath,
     }
 
     curl_easy_setopt(curl, CURLOPT_URL, safeUrl.c_str());
-    curl_easy_setopt(curl, CURLOPT_USERAGENT, "PassionWiiStreamingSwitch/1.0.0");
+    curl_easy_setopt(curl, CURLOPT_USERAGENT, USER_AGENT);
     curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
+    curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 10L);
     curl_easy_setopt(curl, CURLOPT_TIMEOUT, timeoutSec);
     curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, WriteFileCallback);
     curl_easy_setopt(curl, CURLOPT_WRITEDATA, fp);

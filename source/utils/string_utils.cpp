@@ -18,10 +18,17 @@ std::string ToLower(const std::string& str) {
 }
 
 std::string GetExtension(const std::string& path) {
-    size_t dotPos = path.find_last_of('.');
-    size_t slashPos = path.find_last_of("/\\");
+    // Strip query string (?...) and fragment (#...) before extracting extension
+    std::string clean = path;
+    size_t qPos = clean.find_first_of("?#");
+    if (qPos != std::string::npos) {
+        clean = clean.substr(0, qPos);
+    }
+
+    size_t dotPos = clean.find_last_of('.');
+    size_t slashPos = clean.find_last_of("/\\");
     if (dotPos != std::string::npos && (slashPos == std::string::npos || dotPos > slashPos)) {
-        return ToLower(path.substr(dotPos));
+        return ToLower(clean.substr(dotPos));
     }
     return "";
 }

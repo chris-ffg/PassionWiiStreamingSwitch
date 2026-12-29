@@ -21,7 +21,8 @@ namespace HttpClient {
     std::string SanitizeUrl(const std::string& url);
 
     /// Download a remote URL into a string. Returns true on HTTP 200 OK.
-    bool Get(const std::string& url, std::string& outResponse, long timeoutSec = 15);
+    /// When bypassCache is true, sends anti-cache headers and a cache-buster query param (with automatic clean fallback).
+    bool Get(const std::string& url, std::string& outResponse, long timeoutSec = 15, bool bypassCache = true);
 
     /// Probe whether a URL points to an M3U/PLS playlist container rather than a media stream
     bool ProbeIsPlaylist(const std::string& url, long timeoutSec = 4);

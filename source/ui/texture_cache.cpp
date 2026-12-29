@@ -7,10 +7,35 @@
 #include "utils/logger.h"
 #include <SDL2/SDL_image.h>
 #include <sys/stat.h>
+#include <dirent.h>
 #include <unistd.h>
+#include <cstdio>
+#include <cstring>
 #include <chrono>
 
 static const char* CACHE_DIR = "sdmc:/switch/PassionWiiStreaming/cache";
+
+static bool IsValidImageFile(const std::string& path) {
+    FILE* f = fopen(path.c_str(), "rb");
+    if (!f) return false;
+    unsigned char hdr[12] = {0};
+    size_t n = fread(hdr, 1, sizeof(hdr), f);
+    fclose(f);
+    if (n < 4) return false;
+
+    // JPEG (FF D8)
+    if (hdr[0] == 0xFF && hdr[1] == 0xD8) return true;
+    // PNG (89 50 4E 47)
+    if (hdr[0] == 0x89 && hdr[1] == 0x50 && hdr[2] == 0x4E && hdr[3] == 0x47) return true;
+    // GIF (GIF8)
+    if (hdr[0] == 'G' && hdr[1] == 'I' && hdr[2] == 'F' && hdr[3] == '8') return true;
+    // BMP (BM)
+    if (hdr[0] == 'B' && hdr[1] == 'M') return true;
+    // WebP (RIFF....WEBP)
+    if (n >= 12 && memcmp(hdr, "RIFF", 4) == 0 && memcmp(hdr + 8, "WEBP", 4) == 0) return true;
+
+    return false;
+}
 
 TextureCache& TextureCache::Instance() {
     static TextureCache instance;
@@ -71,6 +96,30 @@ void TextureCache::ClearRamCache() {
     lruList.clear();
 }
 
+void TextureCache::ClearDiskCache() {
+    ClearRamCache();
+    {
+        std::lock_guard<std::mutex> lock(queueMutex);
+        while (!downloadQueue.empty()) downloadQueue.pop();
+        pendingUrls.clear();
+    }
+
+    DIR* dir = opendir(CACHE_DIR);
+    if (!dir) return;
+
+    int removed = 0;
+    struct dirent* ent = nullptr;
+    while ((ent = readdir(dir)) != nullptr) {
+        if (strcmp(ent->d_name, ".") == 0 || strcmp(ent->d_name, "..") == 0) continue;
+        std::string fullPath = std::string(CACHE_DIR) + "/" + ent->d_name;
+        if (remove(fullPath.c_str()) == 0) {
+            removed++;
+        }
+    }
+    closedir(dir);
+    Logger::Info("TextureCache: Cleared %d cached poster files from SD", removed);
+}
+
 SDL_Texture* TextureCache::GetTexture(SDL_Renderer* renderer, const std::string& imageUrl) {
     if (imageUrl.empty() || !renderer) return nullptr;
 
@@ -86,7 +135,7 @@ SDL_Texture* TextureCache::GetTexture(SDL_Renderer* renderer, const std::string&
     // 2. Check if cached on SD card
     std::string localPath = GetCacheFilePath(imageUrl);
     struct stat st;
-    if (stat(localPath.c_str(), &st) == 0 && st.st_size > 500) {
+    if (stat(localPath.c_str(), &st) == 0 && st.st_size > 128) {
         // Load texture into RAM
         SDL_Texture* tex = IMG_LoadTexture(renderer, localPath.c_str());
         if (tex) {
@@ -104,6 +153,9 @@ SDL_Texture* TextureCache::GetTexture(SDL_Renderer* renderer, const std::string&
             textureMap[imageUrl] = tex;
             lruList.push_front(imageUrl);
             return tex;
+        } else {
+            // Remove corrupt or HTML error file so it does not stay permanently broken
+            remove(localPath.c_str());
         }
     }
 
@@ -139,8 +191,13 @@ void TextureCache::WorkerLoop() {
 
         std::string destPath = GetCacheFilePath(targetUrl);
         struct stat st;
-        if (stat(destPath.c_str(), &st) != 0 || st.st_size < 500) {
-            HttpClient::DownloadFile(targetUrl, destPath, nullptr, 15);
+        if (stat(destPath.c_str(), &st) != 0 || st.st_size < 128) {
+            if (HttpClient::DownloadFile(targetUrl, destPath, nullptr, 15)) {
+                if (!IsValidImageFile(destPath)) {
+                    // Reject non-image HTML/error responses so cache stays clean
+                    remove(destPath.c_str());
+                }
+            }
         }
 
         {

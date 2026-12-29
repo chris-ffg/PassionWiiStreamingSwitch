@@ -3,6 +3,7 @@
 // ============================================================================
 
 #include "ui/settings_screen.h"
+#include "ui/texture_cache.h"
 #include "app.h"
 #include "ui/ui_common.h"
 #include "config.h"
@@ -43,11 +44,18 @@ void SettingsScreen::RefreshOptions() {
         cfg.themeIndex == 0 ? "Passion Oscuro" : "Medianoche"
     });
 
-    // 4. System Info (Read-only)
+    // 4. Clear Poster Cache
+    options.push_back({
+        "Limpiar cache de portadas",
+        "Elimina las caratulas guardadas en la SD para descargarlas de nuevo",
+        "Limpiar"
+    });
+
+    // 5. System Info (Read-only)
     options.push_back({
         "Informacion del sistema",
-        "Switch V1  •  Atmosphere 23.0.0  •  Title Override (3.2 GB)",
-        "OK"
+        "PassionWiiStreaming Switch Edition v1.1.0  •  Title Override",
+        "v1.1.0"
     });
 }
 
@@ -70,8 +78,13 @@ void SettingsScreen::ChangeSetting(int index, int direction) {
             toast.Show(cfg.themeIndex == 0 ? "Tema: Passion Oscuro" : "Tema: Medianoche", 1.2f);
             break;
 
-        case 3:
-            toast.Show("Atmosphere 23.0.0 en Nintendo Switch V1", 2.0f);
+        case 3: // Clear poster cache
+            TextureCache::Instance().ClearDiskCache();
+            toast.Show("Cache de portadas limpiada correctamente", 2.0f);
+            break;
+
+        case 4:
+            toast.Show("PassionWiiStreaming Switch Edition v1.1.0", 2.0f);
             break;
     }
 

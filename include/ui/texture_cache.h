@@ -35,6 +35,9 @@ public:
     /// Clear all loaded textures from RAM (e.g. when changing screen or memory pressure)
     void ClearRamCache();
 
+    /// Clear cached poster files from SD card and RAM so images are re-fetched fresh
+    void ClearDiskCache();
+
 private:
     TextureCache();
     ~TextureCache();

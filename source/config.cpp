@@ -51,11 +51,12 @@ bool Config::Load() {
             config.resumePlayback = (atoi(value) != 0);
         } else if (strcmp(key, "theme") == 0) {
             config.themeIndex = atoi(value);
-        } else if (strcmp(key, "playlist") == 0) {
-            config.lastPlaylistPath = value;
         }
+        // Dedicated PassionWiiStreaming app: always keep official root playlist URL
+        // rather than letting stale/local paths in config.txt lock the catalog.
     }
 
+    config.lastPlaylistPath = "https://listas-iptv-wii.github.io/dango/passionwii.m3u";
     fclose(f);
     Logger::Info("Config: Loaded from %s", AppConfig::CONFIG_FILE);
     return true;

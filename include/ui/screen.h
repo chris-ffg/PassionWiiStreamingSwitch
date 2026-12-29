@@ -39,6 +39,7 @@ public:
     // Lifecycle callbacks
     virtual void OnEnter() {}
     virtual void OnExit() {}
+    virtual void OnResumeFromSleep() {}
 
     // Per-frame input methods
     virtual void HandleInput(u64 kDown, u64 kHeld) = 0;
