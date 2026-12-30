@@ -157,10 +157,10 @@ void MainMenu::Render(SDL_Renderer* renderer) {
     // HEADER: Official PassionWii Typography Logo + Switch Badge
     // =====================================================
     if (app->GetLogoTexture()) {
-        int logoW = 290;
-        int logoH = 103;
+        int logoW = 319;
+        int logoH = 110;
         int logoX = centerX - logoW / 2;
-        int logoY = 20;
+        int logoY = 16;
         SDL_Rect logoDst = {logoX, logoY, logoW, logoH};
         SDL_RenderCopy(renderer, app->GetLogoTexture(), nullptr, &logoDst);
 
@@ -168,7 +168,7 @@ void MainMenu::Render(SDL_Renderer* renderer) {
         int badgeW = 230;
         int badgeH = 22;
         int badgeX = centerX - badgeW / 2;
-        int badgeY = logoY + logoH + 4;
+        int badgeY = logoY + logoH + 2;
         UI::DrawRoundedRect(renderer, badgeX, badgeY, badgeW, badgeH, 10, {225, 20, 45, 240});
         UI::DrawTextCentered(renderer, app->GetFontTiny(), "Nintendo Switch Edition",
                              {badgeX, badgeY, badgeW, badgeH}, Colors::TEXT_PRIMARY);

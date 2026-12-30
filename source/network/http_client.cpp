@@ -11,7 +11,7 @@
 namespace HttpClient {
 
 static bool sInitialized = false;
-static constexpr const char* USER_AGENT = "PassionWiiStreamingSwitch/1.1.0";
+static constexpr const char* USER_AGENT = "PassionWiiStreamingSwitch/1.2.0";
 
 std::string SanitizeUrl(const std::string& url) {
     if (url.empty()) return url;

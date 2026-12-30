@@ -64,6 +64,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: PassionWiiStreamingSwitch
+          retention-days: 1
           path: |
             PassionWiiStreamingSwitch.nro
             PassionWiiStreamingSwitch.nacp

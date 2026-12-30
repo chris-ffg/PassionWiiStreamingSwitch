@@ -27,7 +27,7 @@ ROMFS		:=	romfs
 #---------------------------------------------------------------------------------
 export APP_TITLE	:=	PassionWiiStreaming Switch Edition
 export APP_AUTHOR	:=	PassionWii Team
-export APP_VERSION	:=	1.1.0
+export APP_VERSION	:=	1.2.0
 
 #---------------------------------------------------------------------------------
 # Compiler flags
