@@ -1,4 +1,4 @@
-# 🌌 PassionWiiStreaming Nintendo Switch Edition
+# 🌌 Passion Wii Streaming
 
 **Cliente y reproductor nativo de streaming, películas, series, animes y doramas para Nintendo Switch (Horizon OS)**
 

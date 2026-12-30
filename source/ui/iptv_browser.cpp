@@ -756,7 +756,7 @@ void IPTVBrowser::RenderShelfView(SDL_Renderer* renderer) {
     // Title / Breadcrumbs (truncate safely to leave room for Refresh & Category buttons)
     std::string plTitle = pl.name;
     if (!isSubFolder && StringUtils::ToLower(plTitle).find(".m3u") != std::string::npos) {
-        plTitle = "PassionWiiStreaming";
+        plTitle = "Passion Wii Streaming";
     }
     if (isSubFolder && !folderTitle.empty()) {
         UI::DrawIconFolder(renderer, headerX + 120, headerY + 21, 22, Colors::DANGO_ORANGE);

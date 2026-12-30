@@ -20,7 +20,7 @@
 
 MainMenu::MainMenu(App* app) : Screen(app) {
     items = {
-        {"PassionWiiStreaming",    "Catalogo de Peliculas, Series, Animes y Doramas"},
+        {"Passion Wii Streaming",  "Catalogo de Peliculas, Series, Animes y Conciertos"},
         {"Archivos Locales",       "Reproducir videos desde la tarjeta SD o USB"},
         {"Historial y Favoritos",  "Contenido reciente y canales favoritos"},
         {"Configuracion",          "Ajustes de la aplicacion y reproductor"},
@@ -154,38 +154,29 @@ void MainMenu::Render(SDL_Renderer* renderer) {
     int centerX = Layout::SCREEN_W / 2;
 
     // =====================================================
-    // HEADER: Official PassionWii Typography Logo + Switch Badge
+    // HEADER: Official Passion Wii Streaming Logo
     // =====================================================
     if (app->GetLogoTexture()) {
-        int logoW = 319;
-        int logoH = 110;
+        int logoW = 348;
+        int logoH = 120;
         int logoX = centerX - logoW / 2;
-        int logoY = 16;
+        int logoY = 22;
         SDL_Rect logoDst = {logoX, logoY, logoW, logoH};
         SDL_RenderCopy(renderer, app->GetLogoTexture(), nullptr, &logoDst);
 
-        // Switch Edition pill badge
-        int badgeW = 230;
-        int badgeH = 22;
-        int badgeX = centerX - badgeW / 2;
-        int badgeY = logoY + logoH + 2;
-        UI::DrawRoundedRect(renderer, badgeX, badgeY, badgeW, badgeH, 10, {225, 20, 45, 240});
-        UI::DrawTextCentered(renderer, app->GetFontTiny(), "Nintendo Switch Edition",
-                             {badgeX, badgeY, badgeW, badgeH}, Colors::TEXT_PRIMARY);
-
         // Subtle divider below header
-        UI::DrawDivider(renderer, Layout::MARGIN, badgeY + 28,
+        UI::DrawDivider(renderer, Layout::MARGIN, logoY + logoH + 14,
                         Layout::SCREEN_W - Layout::MARGIN * 2);
     } else {
         int headerY = 50;
         UI::DrawText(renderer, app->GetFontLarge(),
-                     "PassionWiiStreaming",
+                     "Passion Wii Streaming",
                      centerX, headerY + 8, Colors::TEXT_PRIMARY, true, false);
 
         float pulse = 0.5f + 0.5f * sinf(titlePulse);
         SDL_Color versionColor = UI::LerpColor(Colors::TEXT_DISABLED, Colors::DANGO_CREAM, pulse * 0.3f);
         char versionStr[96];
-        snprintf(versionStr, sizeof(versionStr), "Nintendo Switch Edition v%s  —  Atmosphere", App::APP_VERSION);
+        snprintf(versionStr, sizeof(versionStr), "v%s  —  El Streaming En Un Solo Lugar", App::APP_VERSION);
         UI::DrawText(renderer, app->GetFontTiny(),
                      versionStr,
                      centerX, headerY + 50, versionColor, true, false);
@@ -263,11 +254,11 @@ void MainMenu::Render(SDL_Renderer* renderer) {
                         Layout::CORNER_RADIUS, {30, 30, 48, 160});
 
     UI::DrawText(renderer, app->GetFontSmall(),
-                 "PassionWiiStreaming Switch Edition",
+                 "Passion Wii Streaming",
                  itemX + Layout::PADDING, cardY + 12, Colors::DANGO_CREAM, false, false);
 
     UI::DrawText(renderer, app->GetFontTiny(),
-                 "Catalogo oficial de peliculas, series, animes y doramas.",
+                 "El Streaming En Un Solo Lugar — Peliculas, series, animes y conciertos.",
                  itemX + Layout::PADDING, cardY + 38, Colors::TEXT_SECONDARY, false, false);
 
     UI::DrawText(renderer, app->GetFontTiny(),

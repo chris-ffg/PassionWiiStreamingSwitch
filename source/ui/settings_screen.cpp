@@ -54,7 +54,7 @@ void SettingsScreen::RefreshOptions() {
     // 5. System Info (Read-only)
     options.push_back({
         "Informacion del sistema",
-        "PassionWiiStreaming Switch Edition v1.2.0  •  Title Override",
+        "Passion Wii Streaming v1.2.0  •  Title Override",
         "v1.2.0"
     });
 }
@@ -84,7 +84,7 @@ void SettingsScreen::ChangeSetting(int index, int direction) {
             break;
 
         case 4:
-            toast.Show("PassionWiiStreaming Switch Edition v1.2.0", 2.0f);
+            toast.Show("Passion Wii Streaming v1.2.0", 2.0f);
             break;
     }
 
